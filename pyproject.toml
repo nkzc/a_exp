@@ -1,0 +1,24 @@
+[project]
+name = "asd-interoception"
+version = "0.1.0"
+description = "ASD 内受容感覚処理の計算論的分析"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scipy>=1.12",
+    "statsmodels>=0.14",
+    "metadpy>=0.0.5",
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+    "pingouin>=0.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.4",
+    "mypy>=1.9",
+    "jupyterlab>=4.0",
+    "ipykernel>=6.0",
+]
