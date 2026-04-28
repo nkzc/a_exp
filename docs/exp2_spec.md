@@ -215,8 +215,77 @@ Hautus (1995) 補正（デフォルト）を使用している限り、試行数
 
 ---
 
-## 8. 参照文献
+## 8. M-ratio（メタ認知効率）
+
+実験2でも、各条件（Block / Switch / Dual）ごとに M-ratio を算出します。M-ratio の概念・計算式・閾値設定の根拠は `docs/exp1_spec.md` を参照してください。ここでは実験2に固有の使い方を説明します。
+
+### 8.1 定義（再掲）
+
+$$M\text{-ratio} = \frac{\text{meta-}d'}{d'}$$
+
+$d'$ は各条件の弁別感度（`compute_dprime` による）、$\text{meta-}d'$ は確信度評定から MLE で推定されるメタ認知感度です。
+
+### 8.2 実験2における条件別 M-ratio の算出例
+
+```python
+from src.metrics.hmeta_d import compute_mratio
+
+# Block 条件の M-ratio
+mratio_block = compute_mratio(
+    stimuli=stimuli_block,
+    responses=responses_block,
+    confidence=confidence_block,
+    nRatings=4,
+    min_trials=20,
+)
+
+# Switch 条件の M-ratio
+mratio_switch = compute_mratio(
+    stimuli=stimuli_switch,
+    responses=responses_switch,
+    confidence=confidence_switch,
+    nRatings=4,
+    min_trials=20,
+)
+
+# Dual 条件の M-ratio
+mratio_dual = compute_mratio(
+    stimuli=stimuli_dual,
+    responses=responses_dual,
+    confidence=confidence_dual,
+    nRatings=4,
+    min_trials=20,
+)
+```
+
+### 8.3 LMM での使用
+
+算出した条件別 M-ratio を参加者 × 条件のロング形式データフレームにまとめ、`lmm_exp2.py` の LMM（群 × 提示形式 + JART スコア）に渡します。`None` の行は LMM 実行前に除外してください。
+
+```python
+import pandas as pd
+
+df = pd.DataFrame({
+    "subject_id": [...],
+    "group": [...],        # "ASD" または "TD"
+    "condition": [...],    # "block" / "switch" / "dual"
+    "mratio": [...],       # None は除外済みであること
+    "jart_score": [...],
+})
+df = df.dropna(subset=["mratio"])
+```
+
+### 8.4 注意事項
+
+- 実験2では条件ごとに試行数が異なる場合があります。特に Dual 条件で試行数が少ない場合、`min_trials=20` の閾値を下回る可能性に注意してください。
+- M-ratio はモダリティ切り替えや二重課題がメタ認知効率に与える影響を検討する際の補助的指標として使用します。
+
+---
+
+## 9. 参照文献
 
 - Green, D. M., & Swets, J. A. (1966). *Signal detection theory and psychophysics*. Wiley.
 - Hautus, M. J. (1995). Corrections for extreme proportions and their effect on estimated values of d'. *Behavior Research Methods, Instruments, & Computers*, 27(1), 46–51.
 - Macmillan, N. A., & Creelman, C. D. (2005). *Detection theory: A user's guide* (2nd ed.). Lawrence Erlbaum Associates.
+- Fleming, S. M. (2017). HMeta-d: hierarchical Bayesian estimation of metacognitive efficiency from confidence ratings. *Neuroscience of Consciousness*, 2017(1), nix007. https://doi.org/10.1093/nc/nix007
+- Maniscalco, B., & Lau, H. (2012). A signal detection theoretic approach for estimating metacognitive sensitivity from confidence ratings. *Consciousness and Cognition*, 21(1), 422–430. https://doi.org/10.1016/j.concog.2011.09.021
