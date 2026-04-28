@@ -185,19 +185,172 @@ result = compute_sdt_metrics(
 | Switch | 単一モダリティを切り替えながら提示 |
 | Dual | 心拍と呼吸を同時に提示（二重課題） |
 
-### 6.1 Switch cost
+### 6.1 条件別 d' の算出：`compute_dprime_per_condition`
+
+各条件の d' を一括して算出する関数です。内部では `compute_dprime`（セクション3）を条件ごとに呼び出しています。
+
+#### 入力 DataFrame の列仕様
+
+| 列名（デフォルト） | 値の型 | 値域と意味 |
+|--------------------|--------|------------|
+| `condition` | str | `"Block"` / `"Switch"` / `"Dual"`（条件ラベル） |
+| `stimulus` | int | `1` = 心拍同期刺激（Signal）、`0` = 呼吸同期刺激（Noise） |
+| `response` | int | `1` = 参加者が「心拍」と応答、`0` = 参加者が「呼吸」と応答 |
+
+各行が1試行に対応します。
+
+#### Signal と Noise の定義
+
+本関数における Signal / Noise は以下の通り定義されます。
+
+| 用語 | 本研究での意味 | `stimulus` 列の値 |
+|------|---------------|------------------|
+| Signal | 心拍同期刺激（Heartbeat-synced stimulus） | `1` |
+| Noise | 呼吸同期刺激（Respiration-synced stimulus） | `0` |
+
+#### 引数
+
+| 引数名 | 型 | デフォルト | 説明 |
+|--------|----|-----------|------|
+| `df` | `pd.DataFrame` | 必須 | 試行データ。`condition`・`stimulus`・`response` 列を含む |
+| `condition_col` | str | `"condition"` | 条件ラベルを格納した列名 |
+| `stimulus_col` | str | `"stimulus"` | 刺激種別を格納した列名（1=Signal, 0=Noise） |
+| `response_col` | str | `"response"` | 参加者応答を格納した列名（1=Heart, 0=Breath） |
+| `conditions` | `list[str]` または `None` | `None` | 算出対象の条件ラベルリスト。`None` のとき `df[condition_col]` の全ユニーク値を使用 |
+| `correction` | str | `"hautus"` | Hautus 補正の適用有無。`"hautus"` または `"none"` |
+
+#### 戻り値
+
+条件名をキー、d' の値を値とする辞書（`dict[str, float]`）。
+
+| キー | 型 | 説明 |
+|------|----|------|
+| `"Block"` | float | Block 条件の d'。算出不能時は `nan` |
+| `"Switch"` | float | Switch 条件の d'。算出不能時は `nan` |
+| `"Dual"` | float | Dual 条件の d'。算出不能時は `nan` |
+
+`conditions` に指定した条件がデータ内に存在しない場合（試行数ゼロ）、その条件の d' は `nan` になります。
+
+#### 使用例
+
+```python
+import pandas as pd
+from src.metrics.exp2_metrics import compute_dprime_per_condition
+
+dprime_dict = compute_dprime_per_condition(
+    df,
+    condition_col="condition",   # 条件ラベル列
+    stimulus_col="stimulus",     # 刺激種別列（1=心拍, 0=呼吸）
+    response_col="response",     # 参加者応答列（1=Heart, 0=Breath）
+    conditions=["Block", "Switch", "Dual"],  # 算出対象条件
+    correction="hautus",         # Hautus (1995) 補正（デフォルト）
+)
+# -> {"Block": 1.5, "Switch": 1.2, "Dual": 1.8} のような辞書
+```
+
+---
+
+### 6.2 Switch cost
 
 $$\text{Switch cost} = d'_{\text{Switch}} - d'_{\text{Block}}$$
 
-Block 条件を基準として、切り替えが生じたことによる感度の低下量を表します。値が負であれば、切り替えにより感度が下がったことを意味します。
+Block 条件を基準として、モダリティ切替に伴う認知コストを定量化する指標です。
 
-### 6.2 Δd'（デルタ・ディープライム）
+#### 正負の解釈
+
+| 値の符号 | 意味 |
+|----------|------|
+| 負（Switch cost < 0） | Switch 条件の感度が Block より低い。モダリティ切替に伴う認知コストが生じている（典型的なパターン） |
+| 正（Switch cost > 0） | Switch 条件の感度が Block より高い。切替が弁別を促進した可能性（まれ） |
+| `nan` | いずれかの条件で d' が算出不能（試行数不足など） |
+
+#### 対応する Python 関数
+
+```python
+from src.metrics.exp2_metrics import compute_switch_cost
+
+switch_cost = compute_switch_cost(
+    dprime_block=dprime_dict["Block"],   # Block 条件の d'
+    dprime_switch=dprime_dict["Switch"], # Switch 条件の d'
+)
+# 例: dprime_block=2.0, dprime_switch=1.5 -> switch_cost = -0.5
+```
+
+| 引数名 | 型 | 説明 |
+|--------|----|------|
+| `dprime_block` | float | Block 条件（単一モダリティ・連続提示）の d' |
+| `dprime_switch` | float | Switch 条件（単一モダリティ・切替提示）の d' |
+
+戻り値は Switch cost の値（float）。入力に `nan` が含まれる場合は `nan` を返します。
+
+---
+
+### 6.3 Δd'（デルタ・ディープライム）
 
 $$\Delta d' = d'_{\text{Dual}} - d'_{\text{Block}}$$
 
-Block 条件を基準として、二重課題条件での感度の変化量を表します。値が負であれば、同時処理により感度が下がったことを意味します。
+Block 条件を基準として、二重モダリティ同時提示が弁別成績に与える影響を定量化する指標です。
 
-> Switch cost および Δd' の実装詳細は `src/metrics/exp2_metrics.py` を参照してください。
+#### 正負の解釈
+
+| 値の符号 | 意味 |
+|----------|------|
+| 正（Δd' > 0） | Dual 条件で感度が向上。両モダリティを同時参照することによる相乗効果 |
+| 負（Δd' < 0） | Dual 条件で感度が低下。二重課題負荷による弁別能力の低下 |
+| `nan` | いずれかの条件で d' が算出不能（試行数不足など） |
+
+#### 対応する Python 関数
+
+```python
+from src.metrics.exp2_metrics import compute_delta_dprime
+
+delta_dprime = compute_delta_dprime(
+    dprime_block=dprime_dict["Block"],  # Block 条件の d'
+    dprime_dual=dprime_dict["Dual"],    # Dual 条件の d'
+)
+# 例: dprime_block=1.5, dprime_dual=2.0 -> delta_dprime = 0.5
+```
+
+| 引数名 | 型 | 説明 |
+|--------|----|------|
+| `dprime_block` | float | Block 条件（単一モダリティ・連続提示）の d' |
+| `dprime_dual` | float | Dual 条件（二重モダリティ同時提示）の d' |
+
+戻り値は Δd' の値（float）。入力に `nan` が含まれる場合は `nan` を返します。
+
+---
+
+### 6.4 3指標をまとめて算出する典型的なワークフロー
+
+```python
+import pandas as pd
+from src.metrics.exp2_metrics import (
+    compute_dprime_per_condition,
+    compute_switch_cost,
+    compute_delta_dprime,
+)
+
+# 1. 条件別 d' を一括算出
+dprime_dict = compute_dprime_per_condition(
+    df,
+    conditions=["Block", "Switch", "Dual"],
+)
+
+# 2. Switch cost と Δd' を算出
+switch_cost = compute_switch_cost(
+    dprime_block=dprime_dict["Block"],
+    dprime_switch=dprime_dict["Switch"],
+)
+delta_dprime = compute_delta_dprime(
+    dprime_block=dprime_dict["Block"],
+    dprime_dual=dprime_dict["Dual"],
+)
+
+print(f"d'_Block={dprime_dict['Block']:.3f}, "
+      f"d'_Switch={dprime_dict['Switch']:.3f}, "
+      f"d'_Dual={dprime_dict['Dual']:.3f}")
+print(f"Switch cost={switch_cost:.3f}, Δd'={delta_dprime:.3f}")
+```
 
 ---
 
