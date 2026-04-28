@@ -5,6 +5,8 @@ build/
 dist/
 wheels/
 *.egg-info
+uv.lock
+.claude/settings.local.json
 
 # Virtual environments
 .venv
