@@ -23,3 +23,8 @@ dev = [
     "jupyterlab>=4.0",
     "ipykernel>=6.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pandas-stubs>=3.0.0.260204",
+]

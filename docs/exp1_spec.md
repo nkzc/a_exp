@@ -450,15 +450,15 @@ if mratio_intero is None:
 import pandas as pd
 
 df = pd.DataFrame({
-    "subject_id": [...],
+    "participant_id": [...],
     "group": [...],           # "ASD" または "TD"
     "condition": [...],       # "intero" または "extero"
     "alpha": [...],           # α（バイアス）
     "beta": [...],            # β（精度の逆数）
-    "mratio": [...],          # None は除外済みであること
+    "m_ratio": [...],         # None は除外済みであること
     "jart_score": [...],
 })
-df = df.dropna(subset=["mratio"])
+df = df.dropna(subset=["m_ratio"])
 ```
 
 ---
@@ -487,3 +487,230 @@ df = df.dropna(subset=["mratio"])
 - Maniscalco, B., & Lau, H. (2012). A signal detection theoretic approach for estimating metacognitive sensitivity from confidence ratings. *Consciousness and Cognition*, 21(1), 422–430. https://doi.org/10.1016/j.concog.2011.09.021
 - Hautus, M. J. (1995). Corrections for extreme proportions and their effect on estimated values of d'. *Behavior Research Methods, Instruments, & Computers*, 27(1), 46–51.
 - Green, D. M., & Swets, J. A. (1966). *Signal detection theory and psychophysics*. Wiley.
+
+---
+
+## 10. 線形混合モデル（LMM）仕様
+
+### 対象モジュール
+
+- `src/analysis/lmm_exp1.py` — 実験1 LMM の fitting・結果抽出・保存
+
+---
+
+### 10.1 LMM の設計
+
+実験1では、参加者ごと・条件ごとに算出した **α（バイアス）**・**β（精度の逆数）**・**M-ratio（メタ認知効率）** の3指標をそれぞれ従属変数として、群（ASD/TD）× 条件（内受容/外受容）の交互作用を推定します。
+
+#### 従属変数
+
+| 従属変数 | 列名 | 説明 |
+|----------|------|------|
+| α（バイアス） | `alpha` | Psi 法事後分布から算出した主観的閾値 |
+| β（精度の逆数） | `beta` | Psi 法事後分布から算出した不確かさ |
+| M-ratio（メタ認知効率） | `m_ratio` | HMeta-d 法で算出したメタ認知効率（meta-d' / d'） |
+
+各従属変数について独立した LMM を fitting します（3モデル合計）。
+
+#### モデルのフォーミュラ
+
+固定効果の構造を数式で表すと：
+
+$$y_{ij} = \beta_0 + \beta_1 \cdot \text{Group}_i + \beta_2 \cdot \text{Condition}_j + \beta_3 \cdot (\text{Group}_i \times \text{Condition}_j) + \beta_4 \cdot \text{JART}_i + u_i + \varepsilon_{ij}$$
+
+ここで：
+
+- $y_{ij}$：参加者 $i$、条件 $j$ における従属変数の値（α・β・M-ratio のいずれか）
+- $\beta_0$：切片（参照群・参照条件での期待値）
+- $\beta_1$：群の主効果（ASD vs TD）
+- $\beta_2$：条件の主効果（内受容 vs 外受容）
+- $\beta_3$：群 × 条件の交互作用効果（主要仮説）
+- $\beta_4$：JART スコアの回帰係数（共変量）
+- $u_i$：参加者 $i$ のランダム切片（$u_i \sim \mathcal{N}(0, \sigma_u^2)$）
+- $\varepsilon_{ij}$：残差（$\varepsilon_{ij} \sim \mathcal{N}(0, \sigma^2)$）
+
+statsmodels の formula 文字列としては以下のように記述します：
+
+```python
+formula = "alpha ~ C(group) * C(condition) + jart_score"
+```
+
+`C(group)` および `C(condition)` は statsmodels のカテゴリ変数指定です。`*` は主効果と交互作用の両方を含むため、上記は以下と等価です：
+
+```python
+formula = "alpha ~ C(group) + C(condition) + C(group):C(condition) + jart_score"
+```
+
+#### 参照カテゴリについて
+
+statsmodels は `C(...)` 指定のカテゴリ変数に対して、アルファベット順の最初のカテゴリを参照カテゴリとします。
+
+- 群：`"ASD"` が参照カテゴリ（切片は ASD 群の値を表す）
+- 条件：`"exteroception"` が参照カテゴリ（切片は外受容条件の値を表す）
+
+#### ランダム効果の設定（切片のみ）
+
+```python
+model = smf.mixedlm(
+    formula=formula,
+    data=df,
+    groups=df["participant_id"],  # 参加者ごとにグルーピング
+    re_formula="~1",              # ランダム切片のみ
+)
+```
+
+ランダム効果として**ランダム切片のみ**（`re_formula="~1"`）を採用しています。
+
+参加者ごとにランダムスロープ（条件効果の個人差）を加えることも理論的には可能ですが、実験1は参加者あたり2条件しかないため、ランダムスロープを推定するには測定点が不足しています。切片のみのモデルは参加者間の全般的な反応水準の差を吸収しつつ、収束安定性を保ちます。
+
+#### `reml=False` にする理由
+
+```python
+result = model.fit(reml=False)
+```
+
+LMM の推定法には **REML（制限付き最尤法）** と **ML（最尤法）** の2種類があります。
+
+| 推定法 | 特徴 |
+|--------|------|
+| REML（`reml=True`） | 固定効果を除いた残差から分散成分を推定するため、ランダム効果の推定が不偏になりやすい |
+| ML（`reml=False`） | 固定効果も含めてすべてのパラメータを同時推定する。固定効果の数が異なるモデル間で**尤度比検定**を実施できる |
+
+本プロジェクトでは固定効果の交互作用項の有無を尤度比検定（LRT: Likelihood Ratio Test）で検定するため、**ML 推定**（`reml=False`）を採用します。REML では固定効果の構造が異なるモデル間の尤度を直接比較できないため使用しません。
+
+---
+
+### 10.2 主要な検定指標
+
+#### 群 × 条件の交互作用項
+
+本研究の主要仮説は「ASD 群と TD 群で、内受容条件と外受容条件の差（条件効果）が異なる」というものです。これは群 × 条件の交互作用項 $\beta_3$ に対応します。
+
+statsmodels が出力する係数名の形式は以下のようになります：
+
+```
+C(group)[T.TD]:C(condition)[T.interoception]
+```
+
+これは「TD 群において、内受容条件が外受容条件（参照）と比べてどれだけ異なるか」の差の差（Difference-in-Differences）を表します。
+
+#### 交互作用項の係数の解釈
+
+| 係数 | 意味 |
+|------|------|
+| `Intercept` | ASD 群・外受容条件での予測値（JART スコアを平均に固定した場合） |
+| `C(group)[T.TD]` | TD 群が ASD 群より外受容条件でどれだけ高いか（群の主効果） |
+| `C(condition)[T.interoception]` | ASD 群において内受容条件が外受容条件よりどれだけ高いか（条件の主効果） |
+| `C(group)[T.TD]:C(condition)[T.interoception]` | 条件効果（内受容-外受容差）が TD 群と ASD 群でどれだけ異なるか（**主要仮説**） |
+| `jart_score` | JART スコアが 1 点増加したときの従属変数の変化量 |
+
+この交互作用係数が統計的に有意（例：$p < 0.05$）であれば、群によって内受容と外受容の差が異なることを示します。
+
+#### 検定統計量
+
+statsmodels の `MixedLM` は Wald 検定に基づく z 統計量を出力します（大標本近似）。`extract_interaction_stats` 関数が返す列は以下のとおりです：
+
+| 列名 | 説明 |
+|------|------|
+| `term` | statsmodels が登録した係数名（例：`"C(group)[T.TD]:C(condition)[T.interoception]"`） |
+| `coef` | 回帰係数の推定値 |
+| `se` | 標準誤差 |
+| `z` | z 統計量（`coef / se`） |
+| `p_value` | 両側 p 値（大標本近似） |
+
+> 注意：statsmodels の `MixedLM` は Satterthwaite 近似自由度による t 検定を標準では実装していません。z 統計量（正規近似）を使用しているため、サンプルサイズが小さい場合は保守的な解釈が必要です。
+
+---
+
+### 10.3 出力ファイルの説明
+
+`save_lmm_results` 関数は各従属変数について2種類の CSV ファイルを保存します。デフォルトの保存先は `results/tables/` です。
+
+#### `{prefix}_{dependent_var}_summary.csv`
+
+例：`lmm_exp1_alpha_summary.csv`
+
+固定効果の全係数表（`result.summary().tables[1]` の内容）です。すべての固定効果項について推定値・標準誤差・z 統計量・p 値を含みます。
+
+| 列 | 内容 |
+|----|------|
+| 係数名列 | 固定効果項の名称（Intercept、主効果、交互作用項、JART スコアなど） |
+| `Coef.` | 回帰係数の推定値 |
+| `Std.Err.` | 標準誤差 |
+| `z` | z 統計量 |
+| `P>|z|` | 両側 p 値 |
+| `[0.025` | 95% 信頼区間の下限 |
+| `0.975]` | 95% 信頼区間の上限 |
+
+#### `{prefix}_{dependent_var}_interaction.csv`
+
+例：`lmm_exp1_alpha_interaction.csv`
+
+係数名に `":"` を含む交互作用項のみを抽出したテーブルです。主要仮説の確認に使用します。
+
+| 列 | 内容 |
+|----|------|
+| `term` | 係数名（statsmodels が登録した形式） |
+| `coef` | 回帰係数の推定値 |
+| `se` | 標準誤差 |
+| `z` | z 統計量 |
+| `p_value` | 両側 p 値 |
+
+交互作用項が存在しない場合（モデルに `*` が含まれない等）、このファイルは列ヘッダのみの空 CSV になります。
+
+#### 出力ファイルの一覧（デフォルト設定の場合）
+
+```
+results/tables/
+├── lmm_exp1_alpha_summary.csv
+├── lmm_exp1_alpha_interaction.csv
+├── lmm_exp1_beta_summary.csv
+├── lmm_exp1_beta_interaction.csv
+├── lmm_exp1_m_ratio_summary.csv
+└── lmm_exp1_m_ratio_interaction.csv
+```
+
+---
+
+### 10.4 使い方の例
+
+```python
+import pandas as pd
+from src.analysis.lmm_exp1 import run_lmm_exp1_all, save_lmm_results
+
+# 解析データを読み込む（参加者×条件の長形式 DataFrame）
+# 必須列: participant_id, group, condition, jart_score, alpha, beta, m_ratio
+df = pd.read_csv("data/processed/exp1_metrics.csv")
+
+# M-ratio が None / NaN の行は LMM 実行前に除外すること
+df = df.dropna(subset=["m_ratio"])
+
+# α・β・M-ratio の3指標について LMM を実行
+results = run_lmm_exp1_all(df)
+
+# 結果を CSV に保存（results/tables/ に出力）
+saved_paths = save_lmm_results(results)
+for p in saved_paths:
+    print(p)
+
+# 交互作用項のみを確認したい場合
+from src.analysis.lmm_exp1 import extract_interaction_stats
+interaction_alpha = extract_interaction_stats(results["alpha"])
+print(interaction_alpha)
+```
+
+> 注意：`save_lmm_results` に相対パス（デフォルトの `"results/tables"` など）を渡した場合、返り値のパスは実行時のカレントディレクトリに依存した相対パスになります。スクリプトの実行場所によらずパスを特定したい場合は、`Path("results/tables").resolve()` を明示的に渡してください。
+
+---
+
+### 10.5 前処理の注意事項
+
+LMM を実行する前に以下を確認してください：
+
+| チェック項目 | 理由 |
+|------------|------|
+| `m_ratio` 列に `None` / `NaN` がないこと | statsmodels は `NaN` を含む行を自動除外するが、除外件数が多い場合は解析の信頼性が低下する |
+| `group` 列の値が `"ASD"` または `"TD"` のみであること | それ以外のラベルが混入すると参照カテゴリの設定が変わる |
+| `condition` 列の値が `"interoception"` または `"exteroception"` のみであること | 同上 |
+| 参加者ごとに両条件のデータが揃っていること | ランダム切片モデルは片側のデータのみの参加者も扱えるが、交互作用の推定精度が下がる |
+| 収束警告（`ConvergenceWarning`）が出ていないこと | 収束しなかった場合の推定値は信頼できない。`warnings.catch_warnings` で捕捉して記録すること |

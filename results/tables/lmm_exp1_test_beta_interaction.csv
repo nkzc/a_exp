@@ -1,0 +1,2 @@
+term,coef,se,z,p_value
+C(group)[T.TD]:C(condition)[T.interoception],-0.056928374939105214,0.1315915308907171,-0.43261427657059903,0.6652950159523021
