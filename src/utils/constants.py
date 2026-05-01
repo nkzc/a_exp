@@ -26,6 +26,9 @@ COL_DPRIME: str = "dprime"
 COL_SWITCH_COST: str = "switch_cost"
 COL_DELTA_DPRIME: str = "delta_dprime"
 
+# ---- 実験2 固有 ----
+COL_PRESENTATION_FORMAT: str = "presentation_format"  # "Block" / "Switch" / "Dual"
+
 # ============================================================
 # 群・条件ラベル
 # ============================================================

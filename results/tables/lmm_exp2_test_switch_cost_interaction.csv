@@ -1,0 +1,3 @@
+term,coef,se,z,p_value
+C(group)[T.TD]:C(presentation_format)[T.Dual],-8.318335424217307e-27,1.3281837186135484e-06,-6.262940365584794e-21,1.0
+C(group)[T.TD]:C(presentation_format)[T.Switch],-8.426041233143482e-27,1.3281837186135484e-06,-6.3440329188338325e-21,1.0

@@ -442,3 +442,177 @@ df = df.dropna(subset=["mratio"])
 - Macmillan, N. A., & Creelman, C. D. (2005). *Detection theory: A user's guide* (2nd ed.). Lawrence Erlbaum Associates.
 - Fleming, S. M. (2017). HMeta-d: hierarchical Bayesian estimation of metacognitive efficiency from confidence ratings. *Neuroscience of Consciousness*, 2017(1), nix007. https://doi.org/10.1093/nc/nix007
 - Maniscalco, B., & Lau, H. (2012). A signal detection theoretic approach for estimating metacognitive sensitivity from confidence ratings. *Consciousness and Cognition*, 21(1), 422–430. https://doi.org/10.1016/j.concog.2011.09.021
+
+---
+
+## 10. 実験2 LMM の設計
+
+本節では、d'・M-ratio・Switch cost・Δd' を従属変数とした線形混合モデル（LMM）の設計を説明します。実装は `src/analysis/lmm_exp2.py` にあります。
+
+### 10.1 モデルの目的
+
+実験2の主要な問いは「ASD 群と TD 群で、提示形式（Block / Switch / Dual）によって内受容感覚の弁別成績がどのように異なるか」です。この問いに答えるために、**群（ASD/TD）× 提示形式（Block/Switch/Dual）の交互作用**を主要な検定対象とします。
+
+また、知的能力の個人差（JART スコア）が従属変数に影響する可能性があるため、JART スコアを共変量として固定効果に加えます。
+
+参加者ごとに繰り返し測定があるため（各提示形式で1つの指標値）、ランダム効果として参加者の個人差を吸収します。
+
+### 10.2 フォーミュラ
+
+モデルのフォーミュラは以下のとおりです。
+
+$$Y_{ij} = \beta_0 + \beta_1 \cdot \text{group}_i + \beta_2 \cdot \text{format}_j + \beta_3 \cdot (\text{group}_i \times \text{format}_j) + \beta_4 \cdot \text{JART}_i + u_i + \varepsilon_{ij}$$
+
+ここで：
+
+| 記号 | 意味 |
+|------|------|
+| $Y_{ij}$ | 参加者 $i$・提示形式 $j$ の従属変数（d'、M-ratio、Switch cost、Δd'） |
+| $\beta_0$ | 切片（参照カテゴリ：ASD 群 × Block 条件） |
+| $\beta_1$ | 群の主効果（ASD vs TD） |
+| $\beta_2$ | 提示形式の主効果（Block 基準の Switch または Dual） |
+| $\beta_3$ | 群 × 提示形式の交互作用効果（**主要な検定対象**） |
+| $\beta_4$ | JART スコアの効果（共変量） |
+| $u_i$ | 参加者のランダム切片（個人差の吸収） |
+| $\varepsilon_{ij}$ | 残差誤差 |
+
+Python コードでのフォーミュラ表現（statsmodels 記法）:
+
+```
+dependent_var ~ C(group) * C(presentation_format) + jart_score
+```
+
+`C(...)` はカテゴリ変数の指定、`*` は主効果と交互作用を一括で含めることを意味します。
+
+### 10.3 提示形式の3水準と参照カテゴリ
+
+提示形式は以下の3水準のカテゴリ変数です。
+
+| 水準 | 列の値 | 意味 |
+|------|--------|------|
+| Block | `"Block"` | 単一モダリティを連続して提示（参照カテゴリ） |
+| Switch | `"Switch"` | 単一モダリティを切り替えながら提示 |
+| Dual | `"Dual"` | 心拍と呼吸を同時に提示（二重課題） |
+
+statsmodels はカテゴリ変数の参照カテゴリをアルファベット順で自動設定します。`"Block"` < `"Dual"` < `"Switch"` の順になるため、**Block が参照カテゴリ**となります。これは研究デザイン上の基準条件（単一・連続提示）と一致しており、意図通りです。
+
+### 10.4 `reml=False` の理由
+
+statsmodels の LMM には `reml=True`（制限付き最尤法）と `reml=False`（最尤法）の2つの推定方法があります。本研究では `reml=False`（最尤法）を使用します。
+
+理由：固定効果の構造が異なるモデル（例：交互作用あり vs なし）を**尤度比検定（Likelihood Ratio Test）**で比較するためには、同じ最尤法で推定された対数尤度が必要です。REML 法で得られた対数尤度は固定効果の数が異なるモデル間で比較できないため、仮説検定には不適切です。
+
+---
+
+## 11. 主要な検定仮説
+
+### 11.1 仮説③：Switch cost の群差
+
+**問い**：モダリティの切り替え（Switch 条件）が弁別成績に与えるコストは、ASD 群と TD 群で異なるか。
+
+この問いは、Switch cost（= $d'_{\text{Switch}} - d'_{\text{Block}}$）を従属変数とした LMM の交互作用項で検定します。ただし、Switch cost を直接従属変数にする場合と、d' を従属変数にして交互作用で差を推定する場合の2通りのアプローチがあります。本実装では、d' を直接従属変数とした LMM において、対応する交互作用係数を用いて群差を検定します。
+
+**対応する交互作用項**（statsmodels の係数名）:
+
+```
+C(group)[T.TD]:C(presentation_format)[T.Switch]
+```
+
+この係数は「TD 群における Switch vs Block の差分が、ASD 群における Switch vs Block の差分とどれだけ異なるか」を表します。係数が正であれば TD 群の方が Switch によるコストが小さい（または利得が大きい）ことを意味します。
+
+**係数の読み方（図式）**:
+
+```
+係数の値 = (TD群のSwitch効果) - (ASD群のSwitch効果)
+         = [(d'_Switch - d'_Block)_TD] - [(d'_Switch - d'_Block)_ASD]
+```
+
+### 11.2 仮説④：Δd' の群差
+
+**問い**：二重モダリティの同時提示（Dual 条件）が弁別成績に与える影響は、ASD 群と TD 群で異なるか。
+
+**対応する交互作用項**（statsmodels の係数名）:
+
+```
+C(group)[T.TD]:C(presentation_format)[T.Dual]
+```
+
+この係数は「TD 群における Dual vs Block の差分が、ASD 群における Dual vs Block の差分とどれだけ異なるか」を表します。
+
+**係数の読み方（図式）**:
+
+```
+係数の値 = (TD群のDual効果) - (ASD群のDual効果)
+         = [(d'_Dual - d'_Block)_TD] - [(d'_Dual - d'_Block)_ASD]
+         = (Δd'_TD) - (Δd'_ASD)
+```
+
+### 11.3 交互作用項の解釈方法
+
+`extract_interaction_stats` 関数（後述）を使うと、交互作用項の係数・標準誤差・z 値・p 値をまとめて取得できます。
+
+```python
+from src.analysis import extract_interaction_stats, fit_lmm_exp2
+
+result = fit_lmm_exp2(df, "dprime")
+stats = extract_interaction_stats(result)
+# stats の例:
+#                                                term   coef    se      z  p_value
+# 0  C(group)[T.TD]:C(presentation_format)[T.Dual]   0.30  0.12   2.50    0.012
+# 1  C(group)[T.TD]:C(presentation_format)[T.Switch]  0.15  0.10   1.50    0.134
+```
+
+p 値の解釈基準（参考）：
+
+| p 値 | 解釈 |
+|------|------|
+| < 0.05 | 有意な交互作用（群によって提示形式の効果が異なる） |
+| 0.05 〜 0.10 | 傾向あり（有意傾向） |
+| ≥ 0.10 | 有意な交互作用なし |
+
+---
+
+## 12. 実装の構造：lmm_base.py との関係
+
+### 12.1 共通処理の集約先
+
+実験1・実験2の LMM は、フォーミュラの構造（2要因交互作用 + 共変量）・交互作用項の抽出ロジック・結果の CSV 保存処理が共通しています。これらの共通処理は `src/analysis/lmm_base.py` に集約されており、実験ごとのモジュール（`lmm_exp1.py`・`lmm_exp2.py`）はそれを内部で呼び出す薄いラッパーとして設計されています。
+
+| 処理 | 集約先 | 実験2 での呼び出し |
+|------|--------|-------------------|
+| LMM の fitting（フォーミュラ構築・モデル推定） | `lmm_base.fit_lmm` | `lmm_exp2.fit_lmm_exp2` が内部で呼ぶ |
+| 交互作用項の抽出 | `lmm_base.extract_interaction_stats` | `lmm_exp2` から再エクスポート済み |
+| 結果の CSV 保存 | `lmm_base.save_lmm_results` | `lmm_exp2.save_lmm_exp2_results` が内部で呼ぶ |
+
+### 12.2 研究者向けの利用推奨インターフェース
+
+研究者が直接呼び出す関数は以下の3つです。`lmm_base` モジュールを直接 import する必要はありません。
+
+```python
+from src.analysis import (
+    fit_lmm_exp2,           # 1つの従属変数について LMM を実行
+    run_lmm_exp2_all,       # d'・M-ratio・Switch cost・Δd' の4変数をまとめて実行
+    save_lmm_exp2_results,  # 結果を CSV に保存
+    extract_interaction_stats,  # 交互作用項の統計量を抽出
+)
+
+# 典型的なワークフロー
+results = run_lmm_exp2_all(df)           # 4変数をまとめて LMM
+saved = save_lmm_exp2_results(results)   # CSV に保存
+
+# 交互作用項の確認
+for dv, result in results.items():
+    print(f"\n--- {dv} ---")
+    print(extract_interaction_stats(result))
+```
+
+### 12.3 保存されるファイル
+
+`save_lmm_exp2_results` を実行すると、従属変数ごとに2つの CSV ファイルが `results/tables/` に保存されます。
+
+| ファイル名 | 内容 |
+|-----------|------|
+| `lmm_exp2_{dv}_summary.csv` | 全固定効果の係数・標準誤差・z 値・p 値 |
+| `lmm_exp2_{dv}_interaction.csv` | 交互作用項のみを抜き出した統計量 |
+
+`{dv}` は従属変数名（`dprime`・`m_ratio`・`switch_cost`・`delta_dprime`）に対応します。4変数 × 2ファイル = 計8ファイルが保存されます。

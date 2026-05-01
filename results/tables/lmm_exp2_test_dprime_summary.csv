@@ -1,0 +1,9 @@
+,Coef.,Std.Err.,z,P>|z|,[0.025,0.975]
+Intercept,0.967,0.171,5.647,0.000,0.632,1.303
+C(group)[T.TD],0.220,0.091,2.412,0.016,0.041,0.399
+C(presentation_format)[T.Dual],0.287,0.091,3.151,0.002,0.108,0.465
+C(presentation_format)[T.Switch],-0.600,0.091,-6.602,0.000,-0.778,-0.422
+C(group)[T.TD]:C(presentation_format)[T.Dual],-0.105,0.129,-0.818,0.413,-0.357,0.147
+C(group)[T.TD]:C(presentation_format)[T.Switch],0.558,0.129,4.343,0.000,0.306,0.810
+jart_score,0.004,0.003,1.343,0.179,-0.002,0.010
+Group Var,0.000,0.027,,,,
